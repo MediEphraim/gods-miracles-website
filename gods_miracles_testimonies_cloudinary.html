@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>God's Miracles & Testimonies</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap" rel="stylesheet"/>
+  <script src="https://cdn.jsdelivr.net/npm/pica@9.0.1/dist/pica.min.js"></script>
+</head>
+<body class="font-[Poppins] bg-gray-50 text-gray-800 min-h-screen flex flex-col">
+
+  <!-- Header -->
+  <header class="bg-gradient-to-r from-blue-700 to-blue-900 text-white py-8 shadow-lg text-center">
+    <h1 class="text-3xl md:text-4xl font-bold tracking-wide">God's Miracles & Testimonies</h1>
+  </header>
+
+  <!-- Hero -->
+  <section class="bg-gradient-to-r from-blue-700 to-blue-900 text-white min-h-[40vh] flex flex-col items-center justify-center text-center px-6">
+    <h2 class="text-3xl md:text-5xl font-semibold mb-4">Your Story Matters</h2>
+    <p class="max-w-2xl text-lg italic">"They triumphed over him by the blood of the Lamb and by the word of their testimony." – Revelation 12:11</p>
+  </section>
+
+  <!-- View Toggle -->
+  <div class="max-w-6xl mx-auto px-6 mt-8 flex gap-3">
+    <button id="viewRecent" class="bg-blue-700 text-white py-2 px-4 rounded-lg hover:bg-blue-900 transition">Recent</button>
+    <button id="viewAll" class="bg-gray-200 text-gray-800 py-2 px-4 rounded-lg hover:bg-gray-300 transition">All</button>
+  </div>
+
+  <!-- Testimonies -->
+  <section id="testimonies" class="py-12 max-w-6xl mx-auto grid gap-8 px-6 sm:grid-cols-2 lg:grid-cols-3"></section>
+
+  <!-- Load More -->
+  <div class="text-center mb-12">
+    <button id="loadMore" class="hidden bg-gray-200 py-2 px-4 rounded-lg hover:bg-gray-300 transition">Load More</button>
+  </div>
+
+  <!-- Share Form -->
+  <section class="py-12 px-6 max-w-xl mx-auto w-full">
+    <form id="testimonyForm" class="bg-white p-6 rounded-lg shadow-md space-y-4">
+      <div>
+        <label class="block mb-1 font-medium">Your Name</label>
+        <input type="text" id="name" required class="w-full border border-gray-300 rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-blue-500">
+      </div>
+      <div>
+        <label class="block mb-1 font-medium">Your Testimony</label>
+        <textarea id="story" rows="5" required class="w-full border border-gray-300 rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+      </div>
+      <div>
+        <label class="block mb-1 font-medium">Upload Image (optional)</label>
+        <input type="file" id="image" accept="image/*" class="w-full border border-gray-300 rounded-lg p-2">
+        <img id="preview" class="mt-3 hidden max-h-48 rounded-lg border" alt="Preview">
+      </div>
+      <button type="submit" id="submitBtn" class="bg-blue-700 text-white py-2 px-6 rounded-lg hover:bg-blue-900 transition">Share Your Story</button>
+      <p id="formError" class="hidden text-red-600 text-sm"></p>
+    </form>
+  </section>
+
+  <!-- Footer -->
+  <footer class="bg-gray-900 text-white text-center py-4 mt-auto">
+    <p>&copy; 2025 God's Miracles & Testimonies</p>
+  </footer>
+
+  <!-- Firestore + Cloudinary -->
+  <script type="module">
+    /********* ✅ CLOUDINARY SETTINGS *********/
+    const CLOUDINARY_CLOUD_NAME = "dxhnetuvn";
+    const CLOUDINARY_UNSIGNED_PRESET = "testimony_upload";
+    /******************************************/
+
+    // Firebase (Firestore only)
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+    import {
+      getFirestore, collection, addDoc, onSnapshot,
+      query, orderBy, limit, startAfter, getDocs, updateDoc, doc
+    } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyDQLmSYoM7hrng6_s4K7F8mrnm-9Wbx54Q",
+      authDomain: "gods-miracles-web.firebaseapp.com",
+      projectId: "gods-miracles-web",
+      messagingSenderId: "451265391884",
+      appId: "1:451265391884:web:a37e9ce874367e3472ad29",
+      measurementId: "G-4P0K2663MH"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    const testimoniesContainer = document.getElementById("testimonies");
+    const form = document.getElementById("testimonyForm");
+    const viewRecentBtn = document.getElementById("viewRecent");
+    const viewAllBtn = document.getElementById("viewAll");
+    const loadMoreBtn = document.getElementById("loadMore");
+    const previewImg = document.getElementById("preview");
+    const formError = document.getElementById("formError");
+    const submitBtn = document.getElementById("submitBtn");
+
+    let unsubscribe = null;
+    let lastVisible = null;
+    const pageSize = 6;
+
+    document.getElementById("image").addEventListener("change", async e => {
+      const file = e.target.files[0];
+      if (!file) { previewImg.classList.add("hidden"); return; }
+      const img = new Image();
+      img.src = URL.createObjectURL(file);
+      await img.decode();
+      const maxWidth = 1200;
+      const scale = Math.min(1, maxWidth / img.width);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      await pica().resize(img, canvas);
+      previewImg.src = canvas.toDataURL("image/jpeg", 0.8);
+      previewImg.classList.remove("hidden");
+      previewImg.dataset.compressed = previewImg.src;
+    });
+
+    const renderCard = (data, id, progress = null) => `
+      <div id="card-${id}" class="bg-white rounded-lg shadow-md overflow-hidden">
+        ${data.imageUrl ? `<img src="${data.imageUrl}" loading="lazy" class="w-full h-48 object-cover">` : ""}
+        <div class="p-4">
+          <h3 class="text-xl font-semibold text-blue-700">${data.name}</h3>
+          <p class="mt-2 text-gray-700 whitespace-pre-line">${data.story}</p>
+          ${progress !== null ? `<div class="mt-3 w-full bg-gray-200 rounded-full"><div class="bg-blue-700 h-2 rounded-full" style="width:${progress}%" id="progress-${id}"></div></div>` : ""}
+        </div>
+      </div>
+    `;
+
+    const loadRecent = () => {
+      viewRecentBtn.classList.add("bg-blue-700","text-white");
+      viewAllBtn.classList.remove("bg-blue-700","text-white");
+      loadMoreBtn.classList.add("hidden");
+      if (unsubscribe) unsubscribe();
+      const qy = query(collection(db, "testimonies"), orderBy("timestamp", "desc"), limit(5));
+      unsubscribe = onSnapshot(qy, snap => {
+        testimoniesContainer.innerHTML = "";
+        snap.forEach(d => testimoniesContainer.innerHTML += renderCard(d.data(), d.id));
+      });
+    };
+
+    const loadAll = async (reset = true) => {
+      if (unsubscribe) unsubscribe();
+      if (reset) { testimoniesContainer.innerHTML = ""; lastVisible = null; }
+      const qy = reset
+        ? query(collection(db, "testimonies"), orderBy("timestamp","desc"), limit(pageSize))
+        : query(collection(db, "testimonies"), orderBy("timestamp","desc"), startAfter(lastVisible), limit(pageSize));
+      const snap = await getDocs(qy);
+      snap.forEach(d => testimoniesContainer.innerHTML += renderCard(d.data(), d.id));
+      if (!snap.empty) lastVisible = snap.docs[snap.docs.length - 1];
+      loadMoreBtn.classList.toggle("hidden", snap.size < pageSize);
+    };
+
+    viewRecentBtn.addEventListener("click", loadRecent);
+    viewAllBtn.addEventListener("click", () => loadAll(true));
+    loadMoreBtn.addEventListener("click", () => loadAll(false));
+
+    async function dataURLToBlob(dataURL) {
+      const res = await fetch(dataURL);
+      return await res.blob();
+    }
+
+    function uploadToCloudinaryWithProgress(blob, onProgress) {
+      return new Promise((resolve, reject) => {
+        const url = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`;
+        const formData = new FormData();
+        formData.append("file", blob, `testimony_${Date.now()}.jpg`);
+        formData.append("upload_preset", CLOUDINARY_UNSIGNED_PRESET);
+        const xhr = new XMLHttpRequest();
+        xhr.open("POST", url);
+        xhr.upload.onprogress = (evt) => {
+          if (evt.lengthComputable && typeof onProgress === "function") {
+            const pct = Math.round((evt.loaded / evt.total) * 100);
+            onProgress(pct);
+          }
+        };
+        xhr.onreadystatechange = () => {
+          if (xhr.readyState === 4) {
+            if (xhr.status >= 200 && xhr.status < 300) {
+              try {
+                const json = JSON.parse(xhr.responseText);
+                resolve(json.secure_url);
+              } catch (e) {
+                reject(e);
+              }
+            } else {
+              reject(new Error(`Cloudinary upload failed (${xhr.status})`));
+            }
+          }
+        };
+        xhr.onerror = () => reject(new Error("Network error during Cloudinary upload"));
+        xhr.send(formData);
+      });
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      formError.classList.add("hidden");
+      submitBtn.disabled = true;
+      const name = document.getElementById("name").value.trim();
+      const story = document.getElementById("story").value.trim();
+      const fileInput = document.getElementById("image");
+      if (!name || !story) {
+        formError.textContent = "Fill all required fields.";
+        formError.classList.remove("hidden");
+        submitBtn.disabled = false;
+        return;
+      }
+      const docRef = await addDoc(collection(db, "testimonies"), {
+        name, story, imageUrl: "", timestamp: new Date()
+      });
+      testimoniesContainer.insertAdjacentHTML("afterbegin", renderCard({name, story, imageUrl:""}, docRef.id, 0));
+      try {
+        let imageUrl = "";
+        if (fileInput.files[0]) {
+          let blob;
+          if (previewImg.dataset.compressed) {
+            blob = await dataURLToBlob(previewImg.dataset.compressed);
+          } else {
+            const img = new Image();
+            img.src = URL.createObjectURL(fileInput.files[0]);
+            await img.decode();
+            const maxWidth = 1200;
+            const scale = Math.min(1, maxWidth / img.width);
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.round(img.width * scale);
+            canvas.height = Math.round(img.height * scale);
+            await pica().resize(img, canvas);
+            blob = await new Promise(res => canvas.toBlob(res, "image/jpeg", 0.8));
+          }
+          imageUrl = await uploadToCloudinaryWithProgress(blob, (pct) => {
+            const bar = document.getElementById(`progress-${docRef.id}`);
+            if (bar) bar.style.width = pct + "%";
+          });
+        }
+        if (imageUrl) {
+          await updateDoc(doc(db, "testimonies", docRef.id), { imageUrl });
+          const card = document.querySelector(`#card-${docRef.id}`);
+          card.querySelector("img")?.remove();
+          card.insertAdjacentHTML("afterbegin", `<img src="${imageUrl}" loading="lazy" class="w-full h-48 object-cover">`);
+        }
+        const progressWrap = document.getElementById(`progress-${docRef.id}`)?.parentElement;
+        if (progressWrap) {
+          progressWrap.style.transition = "opacity 0.5s ease";
+          progressWrap.style.opacity = "0";
+          setTimeout(() => {
+            progressWrap.remove();
+            form.reset();
+            previewImg.classList.add("hidden");
+            delete previewImg.dataset.compressed;
+            submitBtn.disabled = false;
+          }, 500);
+        } else {
+          form.reset();
+          previewImg.classList.add("hidden");
+          delete previewImg.dataset.compressed;
+          submitBtn.disabled = false;
+        }
+      } catch (err) {
+        console.error(err);
+        formError.textContent = "Upload failed. Please try again.";
+        formError.classList.remove("hidden");
+        submitBtn.disabled = false;
+      }
+    });
+
+    loadRecent();
+  </script>
+</body>
+</html>
